@@ -1,0 +1,4 @@
+ 
+[routeur]
+csr1000  ansible_host=192.168.68.216
+csr1000voisin  ansible_host=192.168.103.251
