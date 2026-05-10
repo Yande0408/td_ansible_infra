@@ -1,0 +1,77 @@
+---
+- name: Configuration du PAT dynamique sur le CSR
+  hosts: csr1000
+  gather_facts: no
+  connection: network_cli
+
+  tasks:
+
+    # ÉTAPE 1 : Interface WAN → ip nat outside
+    # GigabitEthernet1 est l'interface connectée à Internet (WAN)
+    # ici On lui dit : "tu es du côté EXTÉRIEUR du NAT"
+    # → Les paquets qui passent par elle vont vers Internet
+    # parents : permet d'entrer dans le sous-mode de config de l'interface
+    # ══════════════════════════════════════════════════════════════════
+    - name: Configurer GigabitEthernet1 comme interface WAN (outside)
+      cisco.ios.ios_config:
+        parents: interface GigabitEthernet1
+        lines:
+          - ip nat outside
+
+    # ÉTAPE 2 : Interfaces LAN → ip nat inside (avec loop)
+    # GigabitEthernet 2, 3 et 4 sont les interfaces internes (LAN)
+    # On leur dit : "vous êtes du côté INTÉRIEUR du NAT"
+    # → Les machines derrière ces interfaces pourront sortir sur Internet
+    #
+    # LOOP : au lieu d'écrire 3 tâches identiques, on utilise loop
+    # Ansible va répéter la tâche 3 fois automatiquement :
+    #   1ère répétition → {{ item }} = GigabitEthernet2
+    #   2ème répétition → {{ item }} = GigabitEthernet3
+    #   3ème répétition → {{ item }} = GigabitEthernet4
+    # ══════════════════════════════════════════════════════════════════
+    - name: Configurer les interfaces LAN comme inside (avec loop)
+      cisco.ios.ios_config:
+        parents: "interface {{ item }}"   # {{ item }} est remplacé par chaque valeur du loop
+        lines:
+          - ip nat inside
+      loop:
+        - GigabitEthernet2   # LAN_ENTREPRISE (réseau 192.168.2.0/24)
+        - GigabitEthernet3   # LAN_DMZ        (réseau 192.168.3.0/24)
+        - GigabitEthernet4   # LAN_ADMIN      (réseau 192.168.4.0/24)
+
+    # ÉTAPE 3 : Création de l'ACL (Access Control List)
+    # L'ACL numéro 1 définit QUELS réseaux ont le droit de sortir
+    # sur Internet via le NAT
+    #
+    # "permit" = autoriser
+    # "0.0.0.255" = wildcard mask = inverse de 255.255.255.0
+    #   → signifie "toutes les adresses du réseau 192.168.X.0/24"
+    #
+    # Sans ACL → personne ne peut faire du NAT
+    # Avec ACL → seuls les réseaux listés peuvent sortir
+    # ══════════════════════════════════════════════════════════════════
+    - name: Créer l'ACL pour autoriser les réseaux LAN à sortir
+      cisco.ios.ios_config:
+        lines:
+          - access-list 1 permit 192.168.2.0 0.0.0.255   # LAN_ENTREPRISE
+          - access-list 1 permit 192.168.3.0 0.0.0.255   # LAN_DMZ
+          - access-list 1 permit 192.168.4.0 0.0.0.255   # LAN_ADMIN
+
+    # ÉTAPE 4 : Activation du PAT dynamique (NAT overload)
+
+    # Cette commande active vraiment la translation d'adresse :
+    #
+    # "source list 1"         → utilise l'ACL numéro 1 (définie à l'étape 3)
+    # "interface GigabitEthernet1" → sort avec l'IP du WAN du routeur
+    # "overload"              → PAT = plusieurs machines partagent
+    #                           la même IP publique grâce aux ports
+    #
+    # - name: Activer le PAT dynamique (NAT overload)
+    #   cisco.ios.ios_config:
+    #     lines:
+    #       - "ip nat inside source list 1 interface GigabitEthernet1 overload ansible"
+    - name: Activer le PAT dynamique (NAT overload)
+      cisco.ios.ios_config:
+        match: none   # ← Désactive la vérification qui cause le bug
+        lines:
+          - "ip nat inside source list 1 interface GigabitEthernet1 overload"
