@@ -1,0 +1,55 @@
+---
+- name: Configuration du PAT par port sur le CSR
+  hosts: csr1000
+  gather_facts: no
+  connection: network_cli
+
+  tasks:
+
+    # ══════════════════════════════════════════════════════════════════
+    # ÉTAPE 1 : PAT par port pour le serveur WEB
+    # ══════════════════════════════════════════════════════════════════
+    # But : rendre le serveur web accessible depuis Internet
+    #
+    # Traduction :
+    #   Quelqu'un tape 192.168.1.188:80 depuis Internet
+    #   → Le routeur redirige vers 192.168.3.2:80 (serveur web interne)
+    #
+    # Commande IOS équivalente :
+    #   ip nat inside source static tcp 192.168.3.2 80
+    #                                   interface GigabitEthernet1 80
+    #
+    # IPLAN    = 192.168.3.2  → IP du serveur web dans le LAN DMZ
+    # PORTLAN  = 80           → port HTTP du serveur web
+    # PORTWAN  = 80           → port accessible depuis Internet
+    # ══════════════════════════════════════════════════════════════════
+    - name: PAT par port - Serveur Web (port 80)
+      cisco.ios.ios_config:
+        match: none    # évite le bug d'ajout de texte parasite
+        lines:
+          - "ip nat inside source static tcp 192.168.3.2 80 interface GigabitEthernet1 80"
+
+
+    # ══════════════════════════════════════════════════════════════════
+    # ÉTAPE 2 : PAT par port pour le serveur SSH
+    # ══════════════════════════════════════════════════════════════════
+    # But : rendre le serveur SSH accessible depuis Internet
+    #
+    # Traduction :
+    #   Quelqu'un tape ssh utilisateur@192.168.1.188 -p 2222
+    #   → Le routeur redirige vers 192.168.4.2:22 (serveur SSH interne)
+    #
+    # Commande IOS équivalente :
+    #   ip nat inside source static tcp 192.168.4.2 22
+    #                                   interface GigabitEthernet1 2222
+    #
+    # IPLAN    = 192.168.4.2  → IP du serveur SSH dans le LAN ADMIN
+    # PORTLAN  = 22           → port SSH standard
+    # PORTWAN  = 2222         → port alternatif accessible depuis Internet
+    #                           (évite les conflits avec le SSH du routeur)
+    # ══════════════════════════════════════════════════════════════════
+    - name: PAT par port - Serveur SSH (port 22 → 2222)
+      cisco.ios.ios_config:
+        match: none    # évite le bug d'ajout de texte parasite
+        lines:
+          - "ip nat inside source static tcp 192.168.4.2 22 interface GigabitEthernet1 2222"
